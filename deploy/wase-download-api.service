@@ -18,6 +18,13 @@ Environment=CONVERT_CPU=0.25
 Environment=CONVERT_CGROUP=wase-conversion.slice
 # Optional, root-owned 0600 file for secrets such as ALERT_WEBHOOK_URL.
 EnvironmentFile=-/etc/wase-download/api.env
+# Billing (deploy/BILLING.md): YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY, optional
+# YOOKASSA_TEST=1 and BILLING_SECRET. Root-owned 0600, never committed.
+EnvironmentFile=-/etc/wase-download/billing.env
+# Subscriptions, payments and free-usage counters (atomic JSON, mode 0600).
+StateDirectory=wase-download-billing
+StateDirectoryMode=0700
+Environment=BILLING_DATA_DIR=/var/lib/wase-download-billing
 MemoryMax=512M
 CPUQuota=15%
 CPUWeight=10
