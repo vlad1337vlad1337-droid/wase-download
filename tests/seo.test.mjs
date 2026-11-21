@@ -51,13 +51,13 @@ test('every published locale has complete translated UI, privacy and error dicti
   assert.ok(html.includes(`<h1>`)&&!html.includes('undefined'),lang);
   if(lang!=='en'){assert.ok(!html.includes('How to convert JPG to SVG'),lang);assert.ok(!html.includes('Trace JPG into editable SVG paths.'),lang);}
   assert.ok(html.includes(`aria-label="${t.coffee}"`),lang);
-  for(const kind of ['privacy','about','formats','developers'])assert.ok(existsSync(`dist/${lang}/${kind}/index.html`),lang+kind);
+  for(const kind of ['privacy','about','formats','developers','pricing','offer','refunds','contacts','subscription'])assert.ok(existsSync(`dist/${lang}/${kind}/index.html`),lang+kind);
  }
 });
 
 test('all locales publish the same verified pair set and exclude unverified catalogues and errors',()=>{
  const urls=sitemapURLs('dist');
- for(const lang of localeCodes){const paths=urls.filter(url=>url.startsWith(`https://wase.download/${lang}/`)),set=new Set(paths);assert.equal(paths.length,Object.keys(publishedPairs).length+5,lang);for(const slug of Object.keys(publishedPairs))assert.ok(set.has(`https://wase.download/${lang}/${slug}/`),lang+slug);assert.ok(!paths.some(url=>url.includes('/404.html')||url.includes('/formats/format-')),lang);}
+ for(const lang of localeCodes){const paths=urls.filter(url=>url.startsWith(`https://wase.download/${lang}/`)),set=new Set(paths);assert.equal(paths.length,Object.keys(publishedPairs).length+9,lang);assert.ok(!set.has(`https://wase.download/${lang}/subscription/`),lang);for(const slug of Object.keys(publishedPairs))assert.ok(set.has(`https://wase.download/${lang}/${slug}/`),lang+slug);assert.ok(!paths.some(url=>url.includes('/404.html')||url.includes('/formats/format-')),lang);}
 });
 
 test('automatic language selection honors a supported preference and falls back to browser languages',()=>{

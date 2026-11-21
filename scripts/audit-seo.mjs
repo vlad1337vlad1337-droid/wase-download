@@ -44,7 +44,7 @@ export function audit({directory=root}={}){
   if(!canonical){issues.push(`${path}: missing canonical`);continue;}
   // The language chooser at / intentionally duplicates /en/; it is not a canonical page.
   if(canonical[1]!==url){if(html.includes('data-retired="true"')&&html.includes('noindex,follow')&&retiredPattern.test(canonical[1])&&existsSync(resolve(root,'.'+new URL(canonical[1]).pathname,'index.html')))continue;if(path!=='/')issues.push(`${path}: unexpected canonical ${canonical[1]}`);continue;}
-  if(/<meta name="robots" content="noindex,follow"/.test(html)){if(!formatPattern.test(path))issues.push(`${path}: unexpected noindex`);continue;}
+  if(/<meta name="robots" content="noindex,follow"/.test(html)){if(!formatPattern.test(path)&&!/^\/[a-z]{2}\/subscription\/$/.test(path))issues.push(`${path}: unexpected noindex`);continue;}
   pages.set(url,new Set());
   if(!listed.has(url))issues.push(`${path}: canonical page missing from sitemap`);
   if(!title||titles.has(title))issues.push(`${path}: missing or duplicate title`);titles.add(title);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {localeCodes,languageTag} from '../site/src/locales.js';
+import {plan,priceValue} from '../backend/billing/plan.mjs';
 
 export const searchBots=['Googlebot','Google-Extended','bingbot','YandexBot','YandexAdditional','YandexAdditionalBot','OAI-SearchBot','ChatGPT-User','GPTBot','Claude-SearchBot','Claude-User','ClaudeBot','PerplexityBot','Perplexity-User','Applebot','Applebot-Extended'];
 const base='https://wase.download';
@@ -22,7 +23,9 @@ export function searchMetadata({title,description,lang,path,kind=null,pair=null,
   inLanguage:languageTag(lang),isAccessibleForFree:true,
   isPartOf:{'@id':website},publisher:{'@id':organization},
   ...(kind?{}:{applicationCategory:'MultimediaApplication',operatingSystem:'Web browser',
-   offers:{'@type':'Offer',price:'0',priceCurrency:'USD'},
+   offers:[{'@type':'Offer',name:'Free',price:'0',priceCurrency:'RUB',description:`${plan.freeConversions} free conversions`},
+    {'@type':'Offer',name:'Unlimited',price:priceValue(plan.priceRub),priceCurrency:plan.currency,url:base+`/${lang}/pricing/`,
+     priceSpecification:{'@type':'UnitPriceSpecification',price:priceValue(plan.priceRub),priceCurrency:plan.currency,billingDuration:`P${plan.periodMonths}M`,unitCode:'MON'}}],
    softwareHelp:{'@type':'CreativeWork',url:base+`/${lang}/developers/`},
    ...(pair?{about:pair.map(format=>({'@type':'Thing',name:format}))}:{})})
  };
