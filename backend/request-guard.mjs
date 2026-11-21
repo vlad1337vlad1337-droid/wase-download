@@ -1,4 +1,5 @@
 import {isIP} from 'node:net';
+import {createHash} from 'node:crypto';
 
 // Never evict a live bucket: rotating client identities cannot reset limits.
 export function rateLimit({limit,windowMs=60000,maxKeys=4096,globalLimit=600,now=Date.now}){
@@ -11,11 +12,25 @@ export function rateLimit({limit,windowMs=60000,maxKeys=4096,globalLimit=600,now
   clients.set(key,(count||0)+1);globalCount++;return true;
  }};
 }
-export function clientIP(req){
+// Addresses that carry many different people at once: the relay through which wase.download is
+// reachable from Russia (21.11.2026, A record on 187.52.44.90). Behind them per-address limits would
+// be shared by every visitor, so the key becomes the visitor cookie instead. Global limits still apply.
+export function sharedProxySet(value=process.env.SHARED_PROXY_IPS){
+ return new Set(String(value||'').split(',').map(item=>item.trim()).filter(item=>isIP(item)));
+}
+const sharedProxies=sharedProxySet();
+function visitorCookie(header){
+ const match=/(?:^|;\s*)wd_vid=([^;]{1,200})/.exec(String(header||''));
+ return match?match[1]:'';
+}
+export function clientIP(req,shared=sharedProxies){
  const peer=req.socket.remoteAddress;
  // The API binds to loopback. Only the local reverse proxy may supply this header.
  const forwarded=req.headers['x-real-ip'];
- return ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer)&&typeof forwarded==='string'&&isIP(forwarded)?forwarded:peer||'unknown';
+ const ip=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer)&&typeof forwarded==='string'&&isIP(forwarded)?forwarded:peer||'unknown';
+ if(!shared.has(ip))return ip;
+ const cookie=visitorCookie(req.headers.cookie);
+ return cookie?`shared:${createHash('sha256').update(cookie).digest('base64url').slice(0,16)}`:`shared:${ip}`;
 }
 export function matchesETag(header,etag){
  return typeof header==='string'&&header.split(',').some(value=>{const tag=value.trim();return tag==='*'||tag.replace(/^W\//,'')===etag.replace(/^W\//,'');});

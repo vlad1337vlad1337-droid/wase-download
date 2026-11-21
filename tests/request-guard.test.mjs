@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {rateLimit,occupancy,clientIP,deadline,matchesETag} from '../backend/request-guard.mjs';
+import {rateLimit,occupancy,clientIP,deadline,matchesETag,sharedProxySet} from '../backend/request-guard.mjs';
 import {discoveryHandler} from '../backend/discovery.mjs';
 
 test('conditional catalogue requests accept weak gzip ETags and tag lists',()=>{
@@ -28,6 +28,14 @@ test('only valid IP from a loopback reverse proxy is trusted',()=>{
  assert.equal(clientIP(request('192.0.2.1','198.51.100.1')),'192.0.2.1');
  assert.equal(clientIP(request('127.0.0.1','198.51.100.1')),'198.51.100.1');
  assert.equal(clientIP(request('127.0.0.1','rotating-id')),'127.0.0.1');
+});
+test('behind a shared relay address the visitor cookie is the client key',()=>{
+ const shared=sharedProxySet('203.0.113.9, not-an-ip');
+ const request=(cookie)=>({socket:{remoteAddress:'127.0.0.1'},headers:{'x-real-ip':'203.0.113.9',cookie}});
+ const a=clientIP(request('wd_vid=aaa.sig'),shared),b=clientIP(request('x=1; wd_vid=bbb.sig'),shared);
+ assert.match(a,/^shared:/);assert.notEqual(a,b);assert.equal(a,clientIP(request('wd_vid=aaa.sig'),shared));
+ assert.equal(clientIP(request(undefined),shared),'shared:203.0.113.9');
+ assert.equal(clientIP({socket:{remoteAddress:'127.0.0.1'},headers:{'x-real-ip':'198.51.100.1',cookie:'wd_vid=aaa.sig'}},shared),'198.51.100.1');
 });
 test('deadline aborts response even when upload was already complete',async()=>{
  const controller=new AbortController();let closedRequest=false,closedResponse=false;
