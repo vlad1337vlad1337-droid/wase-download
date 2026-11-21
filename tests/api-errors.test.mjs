@@ -21,7 +21,7 @@ else if((a[0]==='rm'||a[0]==='volume'&&a[1]==='rm')&&process.env.FAKE_BROKEN){co
  const child=spawn(process.execPath,['backend/server.mjs'],{cwd:resolve('.'),env:{...process.env,PATH:bin+':'+process.env.PATH,API_PORT:'0',JOB_ROOT:join(dir,'jobs'),...env},stdio:['ignore','pipe','pipe']});
  const port=await new Promise((resolve,reject)=>{let text='';child.stdout.on('data',chunk=>{text+=chunk;const match=text.match(/Converter API ready: 127\.0\.0\.1:(\d+)/);if(match)resolve(Number(match[1]));});child.once('exit',code=>reject(new Error('Broker exited '+code)));});
  const call=async(query,body,headers={})=>{const response=await fetch(`http://127.0.0.1:${port}/api/convert?${query}`,{method:'POST',body,headers,signal:AbortSignal.timeout(5000)});const text=await response.text();return {status:response.status,type:response.headers.get('content-type'),retry:response.headers.get('retry-after'),body:response.ok?text:JSON.parse(text)};};
- return {call,async close(){if(child.exitCode===null){const stopped=once(child,'exit');child.kill('SIGKILL');await stopped;}await rm(dir,{recursive:true,force:true});}};
+ return {call,port,async close(){if(child.exitCode===null){const stopped=once(child,'exit');child.kill('SIGKILL');await stopped;}await rm(dir,{recursive:true,force:true});}};
 }
 
 test('conversion errors are JSON with a stable code the interface can translate',{timeout:20000},async()=>{
@@ -59,4 +59,22 @@ test('an error after file headers were prepared does not advertise the file leng
  server.listen(0,'127.0.0.1');await once(server,'listening');
  try{const response=await fetch(`http://127.0.0.1:${server.address().port}/`,{signal:AbortSignal.timeout(3000)});assert.equal(response.headers.get('content-disposition'),null);assert.deepEqual(await response.json(),{code:'engine_failed',message:'Could not convert'});}
  finally{server.closeAllConnections();server.close();}
+});
+
+test('the converter counts five successful free conversions per visitor, then answers 402',{timeout:30000},async()=>{
+ const api=await broker({MAX_FILE_MB:'1'});
+ try{
+  const ip={'X-Real-IP':'192.0.2.50'};
+  let r=await api.call('from=png&to=svg','ok',ip);assert.equal(r.status,200);
+  const first=await fetch(`http://127.0.0.1:${api.port}/api/billing/status`,{headers:ip});const cookie=first.headers.get('set-cookie').split(';')[0];
+  const visitor={...ip,Cookie:cookie};
+  // A failed conversion gives its free conversion back.
+  r=await api.call('from=png&to=svg','fail',visitor);assert.equal(r.status,422);
+  const remaining=[];
+  for(let i=0;i<5;i++){const response=await fetch(`http://127.0.0.1:${api.port}/api/convert?from=png&to=svg`,{method:'POST',body:'ok',headers:visitor});await response.text();assert.equal(response.status,200);remaining.push(response.headers.get('x-free-remaining'));}
+  assert.deepEqual(remaining,['4','3','2','1','0']);
+  r=await api.call('from=png&to=svg','ok',visitor);assert.equal(r.status,402);assert.equal(r.body.code,'limit_reached');
+  const status=await (await fetch(`http://127.0.0.1:${api.port}/api/billing/status`,{headers:visitor})).json();
+  assert.deepEqual(status.usage,{used:5,limit:5,remaining:0});assert.equal(status.configured,false);
+ }finally{await api.close();}
 });

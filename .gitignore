@@ -26,3 +26,4 @@ site/public/robots.txt
 backend/.jobs/
 
 __pycache__/
+backend/.billing/

@@ -8,6 +8,10 @@ import {engineOrder,attemptTimeout} from './engine-order.mjs';
 import {discoveryHandler} from './discovery.mjs';
 import {intakeRecovery,webhookAlert,jobNames,directoryPattern} from './intake-recovery.mjs';
 import {githubStats} from './github-stats.mjs';
+import {openStore,loadSecret} from './billing/store.mjs';
+import {createBilling} from './billing/service.mjs';
+import {billingHttp} from './billing/http.mjs';
+import {yookassaConfig,yookassaClient} from './billing/yookassa.mjs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { mkdtemp,mkdir,chmod,open,rm,readdir,lstat } from 'node:fs/promises';
@@ -22,6 +26,14 @@ function run(args,signal){return new Promise((yes,no)=>{const p=spawn('docker',[
 // deadline so active cleanup still fits the unit's 20-second stop budget.
 const positive=(value,fallback)=>Number(value)>0?Number(value):fallback;
 const apiError=(apiCode,message)=>Object.assign(new Error(message),{apiCode});
+// Free limit and «Безлимит» subscription. Without ЮKassa keys the limit still
+// works and checkout answers «Оплата подключается, попробуйте позже».
+const billingDir=resolve(process.env.BILLING_DATA_DIR||join(jobRoot,'..','.billing')),payConfig=yookassaConfig();
+const billingSecret=await loadSecret(billingDir,process.env.BILLING_SECRET);
+const billing=createBilling({store:await openStore(billingDir),secret:billingSecret,yookassa:payConfig.configured?yookassaClient(payConfig):null,configured:payConfig.configured,test:payConfig.test,siteUrl:process.env.PUBLIC_SITE_URL||'https://wase.download',ipDailyFree:positive(process.env.FREE_IP_DAILY,30)});
+const billingRoutes=billingHttp(billing,{secret:billingSecret,allowedOrigins});
+billing.start(positive(process.env.BILLING_TICK_MS,15*60*1000));
+console.log('Billing: '+(payConfig.configured?(payConfig.test?'ЮKassa test mode':'ЮKassa live mode'):'ЮKassa keys not configured, checkout shows the waiting message'));
 const cleanupTimeout=positive(process.env.DOCKER_CLEANUP_TIMEOUT_MS,10000),shutdownCleanupTimeout=3000;
 const cleanupDeadline=()=>AbortSignal.timeout(stopping?Math.min(cleanupTimeout,shutdownCleanupTimeout):cleanupTimeout);
 async function inspectLeftovers(){
@@ -71,6 +83,7 @@ const readGithubStats=githubStats();
 async function handle(req,res){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');const url=new URL(req.url,'http://localhost');
 if(stopping){fail(req,res,503,'paused','Converter is restarting; try again shortly');return;}
 if(url.pathname==='/api/mcp'){await handleDiscovery(req,res);return;}
+if(url.pathname.startsWith('/api/billing/')){await billingRoutes.handle(req,res,url);return;}
 if(req.method==='GET'&&url.pathname==='/api/github'){if(!metadataVisits.allow(clientIP(req))){reject(req,res,429);return;}res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','public, max-age=120');res.end(JSON.stringify(await readGithubStats()));return;}
 if(req.method==='GET'&&url.pathname==='/api/formats'){if(!metadataVisits.allow(clientIP(req))){reject(req,res,429);return;}res.setHeader('Cache-Control','private, max-age=60');res.setHeader('ETag',catalogETag);res.setHeader('Content-Type','application/json');if(matchesETag(req.headers['if-none-match'],catalogETag)){res.writeHead(304).end();return;}res.end(publicCatalog);return;}
 if(req.method!=='POST'||url.pathname!=='/api/convert'){reject(req,res,404);return;}
@@ -82,11 +95,14 @@ const busy=()=>fail(req,res,429,'rate_limited','Too many conversions; try again 
 const key=clientIP(req);if(!visits.allow(key)||waiting.length>=8){busy();return;}
 if(Number(req.headers['content-length'])>maxFileMB*1024*1024){tooLarge();return;}
 const leaveQueue=queueClients.enter(key);if(!leaveQueue){busy();return;}
+// One free conversion is held for this request and counted only after the
+// result was sent; failures and cancellations give it back.
+const visitorId=billingRoutes.identify(req,res),ticket=billing.reserve(visitorId,key);if(!ticket.ok){leaveQueue();fail(req,res,402,'limit_reached','Free conversions are used up');return;}
 let acquired=false,dir,name,resultDir;const abort=new AbortController();const clearDeadline=deadline(req,res,abort,jobTimeout,()=>fail(req,res,504,'timeout','Conversion took too long')),clearUpload=deadline(req,res,abort,90000,()=>fail(req,res,504,'timeout','Upload took too long'));res.on('close',()=>{if(!res.writableEnded)abort.abort();});
 // Reuse the same bounded removal for attempt/catch/finally. A daemon failure
 // must not multiply cleanup waits or admit another potentially leaked worker.
 const removals=new Map();function removeOnce(value){if(!removals.has(value))removals.set(value,removeContainer(value));return removals.get(value);}
-let cleaned=false;async function cleanup(){if(cleaned)return;cleaned=true;clearDeadline();clearUpload();try{if(name)await removeOnce(name).catch(()=>{});if(dir)await rm(dir,{recursive:true,force:true});}finally{if(acquired)releaseSlot();leaveQueue();}}
+let cleaned=false;async function cleanup(){if(cleaned)return;cleaned=true;clearDeadline();clearUpload();try{if(name)await removeOnce(name).catch(()=>{});if(dir)await rm(dir,{recursive:true,force:true});}finally{if(acquired)releaseSlot();leaveQueue();ticket.release();}}
 // Track the request before the first async upload operation. A deploy must
 // clean uploading and queued files too, not only jobs that started Docker.
 let complete;const request={done:new Promise(resolve=>{complete=resolve;}),cancel(){abort.abort();req.destroy();res.destroy();}};requests.add(request);
@@ -104,7 +120,7 @@ for(const engine of engineOrder(choices,source,target)){
 if(!converted)throw new Error('No converter succeeded');
 const outputFiles=[];let total=0,entries=0;async function collect(folder,prefix='',depth=0){if(depth>16)throw apiError('output_too_large','Output too deep');for(const entry of await readdir(folder)){if(++entries>10000||prefix.length+entry.length>1024)throw apiError('output_too_large','Too many output entries');if(!prefix&&entry===`input.${source}`)continue;const path=join(folder,entry),info=await lstat(path);if(info.isSymbolicLink())throw new Error('Unsafe output');if(info.isDirectory())await collect(path,prefix+entry+'/',depth+1);else if(info.isFile()){total+=info.size;if(total>maxOutputMB*1024*1024||outputFiles.length>=5000)throw apiError('output_too_large','Output too large');outputFiles.push({path,name:prefix+entry});}else throw new Error('Unsafe output');}}await collect(resultDir);if(!outputFiles.length)throw new Error('No output');
 let outputPath=outputFiles[0].path,extension=target;if(outputFiles.length>1){outputPath=join(dir,'bundle.zip');await zipFiles(outputFiles,outputPath,abort.signal);extension='zip';}
-const output=await brandedFile(outputPath,extension,abort.signal);res.setHeader('Content-Type',extension==='zip'?'application/zip':'application/octet-stream');res.setHeader('Content-Disposition',`attachment; filename="converted - wase.download.${extension}"`);res.setHeader('Content-Length',output.length);await pipeline(Readable.from(output.stream),res,{signal:abort.signal});
+const output=await brandedFile(outputPath,extension,abort.signal);res.setHeader('Content-Type',extension==='zip'?'application/zip':'application/octet-stream');res.setHeader('Content-Disposition',`attachment; filename="converted - wase.download.${extension}"`);res.setHeader('Content-Length',output.length);if(!ticket.unlimited)res.setHeader('X-Free-Remaining',String(billing.usage(visitorId).remaining));await pipeline(Readable.from(output.stream),res,{signal:abort.signal});ticket.commit();
 }catch(error){if(process.env.CONVERTER_DEBUG==='1')console.error('Request failed',error.message);await cleanup();
  if(recovery.paused)fail(req,res,503,'paused','Converter temporarily unavailable');
  else if(error.apiCode==='empty')fail(req,res,422,'empty','The uploaded file is empty');
@@ -116,4 +132,4 @@ const server=http.createServer({maxHeaderSize:16384,connectionsCheckingInterval:
 server.maxConnections=128;server.maxRequestsPerSocket=100;server.keepAliveTimeout=5000;
 server.requestTimeout=jobTimeout+15000;server.headersTimeout=15000;server.listen(Number(process.env.API_PORT||5189),'127.0.0.1',()=>console.log('Converter API ready: 127.0.0.1:'+server.address().port));
 
-async function shutdown(){if(stopping)return;stopping=true;recovery.stop();server.close();const pending=[...requests];for(const request of pending)request.cancel();await Promise.all(pending.map(request=>request.done));process.exit(0);}process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
+async function shutdown(){if(stopping)return;stopping=true;recovery.stop();server.close();const pending=[...requests];for(const request of pending)request.cancel();await Promise.all(pending.map(request=>request.done));await billing.stop().catch(()=>{});process.exit(0);}process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
