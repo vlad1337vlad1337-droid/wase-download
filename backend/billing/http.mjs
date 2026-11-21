@@ -17,6 +17,9 @@ async function readJSON(req,limit){
  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new BillingError('bad_json',400);}
 }
 
+const isObject=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+const short=value=>JSON.stringify(String(value??'').slice(0,80));
+
 export function billingHttp(billing,{secret,allowedOrigins,log=console}){
  const actions=rateLimit({limit:30,globalLimit:1200}),reads=rateLimit({limit:120,globalLimit:3000}),keys=rateLimit({limit:8,windowMs:15*60*1000,globalLimit:400}),hooks=rateLimit({limit:240,globalLimit:2000});
  // Cookies are Secure on the public HTTPS site; local development runs on http://127.0.0.1.
@@ -35,8 +38,10 @@ export function billingHttp(billing,{secret,allowedOrigins,log=console}){
     if(req.method!=='POST')return json(res,405,{code:'method'});
     if(!hooks.allow(ip))return json(res,429,{code:'rate_limited'});
     const body=await readJSON(req,64*1024);
+    if(!isObject(body))return json(res,400,{code:'bad_request'});
     const result=await billing.notification(body);
-    log.log?.('ЮKassa notification',body.event,body.object?.id,result);
+    // Untrusted fields: quoted and shortened so they cannot forge log lines.
+    log.log?.('ЮKassa notification',short(body.event),short(body.object?.id),result);
     return json(res,200,{ok:true});
    }
    if(req.method==='GET'&&path==='/api/billing/status'){
@@ -54,6 +59,7 @@ export function billingHttp(billing,{secret,allowedOrigins,log=console}){
     return json(res,result.ok?200:402,result.ok?{ok:true,usage:result.usage,unlimited:result.unlimited}:{code:result.code,usage:result.usage});
    }
    const body=await readJSON(req,4096);
+   if(!isObject(body))return json(res,400,{code:'bad_request'});
    if(path==='/api/billing/checkout')return json(res,200,await billing.checkout(id,{consent:body.consent,lang:body.lang}));
    if(path==='/api/billing/cancel')return json(res,200,{subscription:await billing.cancel(id)});
    if(path==='/api/billing/resume')return json(res,200,{subscription:await billing.resume(id)});

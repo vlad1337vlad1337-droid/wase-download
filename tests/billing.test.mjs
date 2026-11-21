@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {signVisitor,verifyVisitor,readCookie,visitorCookie,newVisitorId,cookieName} from '../backend/billing/cookie.mjs';
 import {openStore,loadSecret} from '../backend/billing/store.mjs';
-import {createBilling,normalizeAccessKey,newAccessKey,accessKeyPattern} from '../backend/billing/service.mjs';
+import {createBilling,normalizeAccessKey,newAccessKey,accessKeyPattern,ipBucket} from '../backend/billing/service.mjs';
 import {yookassaClient,yookassaConfig} from '../backend/billing/yookassa.mjs';
 import {billingHttp} from '../backend/billing/http.mjs';
 import {plan,addMonths,priceValue} from '../backend/billing/plan.mjs';
@@ -156,7 +156,11 @@ test('webhook is verified against the API and applied exactly once',async()=>{
   await assert.rejects(billing.checkout('v',{consent:true}),{code:'already_active'});
   // Unknown payments and bad bodies are rejected.
   await assert.rejects(billing.notification({event:'payment.succeeded'}),{code:'bad_notification'});
-  await assert.rejects(billing.notification({type:'notification',event:'payment.succeeded',object:{id:'missing0001'}}),{status:404});
+  assert.equal(await billing.notification({type:'notification',event:'payment.succeeded',object:{id:'missing0001'}}),'unknown');
+  // A payment this server knows but ЮKassa does not: the error reaches the caller.
+  ctx.store.data.payments.ghost0001={sub:Object.keys(ctx.store.data.subscriptions)[0],kind:'initial',status:'created',at:0};
+  await assert.rejects(billing.notification({type:'notification',event:'payment.succeeded',object:{id:'ghost0001'}}),{status:404});
+  delete ctx.store.data.payments.ghost0001;
   // State survives a restart.
   await ctx.store.save();const saved=JSON.parse(await readFile(ctx.store.file,'utf8'));
   assert.equal(Object.values(saved.subscriptions)[0].paidUntil,paidUntil);
@@ -340,4 +344,42 @@ test('HTTP routes: cookie identity, origin check, waiting message and webhook',a
   for(let i=0;i<4;i++)await fetch(base+'/api/billing/usage',{method:'POST',headers});
   response=await fetch(base+'/api/billing/usage',{method:'POST',headers});assert.equal(response.status,402);assert.equal((await response.json()).code,'limit_reached');
  }finally{server.close();await ctx.done();}
+});
+
+test('review hardening: forged webhooks cost no API call, status adds no record, IPv6 counts per /64',async()=>{
+ const ctx=await setup();
+ try{
+  const {billing,api,store}=ctx;
+  const before=api.calls.length;
+  assert.equal(await billing.notification({type:'notification',event:'payment.succeeded',object:{id:'not-ours-123'}}),'unknown');
+  assert.equal(api.calls.length,before);
+  const id=await subscribe(ctx,'visitor-h');
+  const calls=api.calls.length;
+  assert.equal(await billing.notification({type:'notification',event:'payment.succeeded',object:{id}}),'duplicate');
+  assert.equal(api.calls.length,calls);
+  await billing.status('just-looking');
+  assert.equal(store.data.visitors['just-looking'],undefined);
+  assert.equal(ipBucket('2a02:6b8:0:1::a1'),'2a02:6b8:0:1::/64');
+  assert.equal(ipBucket('2a02:06b8:0000:0001:ffff:1:2:3'),'2a02:6b8:0:1::/64');
+  assert.equal(ipBucket('::ffff:10.1.2.3'),'10.1.2.3');
+  assert.equal(billing.hashIP('2a02:6b8:0:1::a1'),billing.hashIP('2a02:6b8:0:1:9::9'));
+  assert.notEqual(billing.hashIP('2a02:6b8:0:1::a1'),billing.hashIP('2a02:6b8:0:2::a1'));
+ }finally{await ctx.done();}
+});
+
+test('review hardening: a test-shop subscription is not valid in live mode; an older paid link is linked back',async()=>{
+ const ctx=await setup();
+ try{
+  const {billing,store,api,clock}=ctx;
+  await subscribe(ctx,'visitor-t');
+  const live=createBilling({store,secret,configured:false,test:false,now:()=>clock.t,log:{error(){},log(){}}});
+  assert.equal(live.hasAccess(store.data.subscriptions[store.data.visitors['visitor-t'].s]),false);
+  // First link left open, a second checkout after 30 minutes, then the first link is paid.
+  const first=new URL((await billing.checkout('visitor-o',{consent:true,lang:'ru'})).confirmationUrl).searchParams.get('orderId');
+  clock.t+=31*60*1000;
+  await billing.checkout('visitor-o',{consent:true,lang:'ru'});
+  api.succeed(first);
+  assert.equal(await billing.notification({type:'notification',event:'payment.succeeded',object:{id:first}}),'activated');
+  assert.equal((await billing.status('visitor-o')).subscription.active,true);
+ }finally{await ctx.done();}
 });

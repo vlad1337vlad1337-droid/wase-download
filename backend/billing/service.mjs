@@ -33,10 +33,20 @@ export function normalizeAccessKey(value){
  return accessKeyPattern.test(key)?key:null;
 }
 
+export function ipBucket(ip){
+ let value=String(ip||'unknown').toLowerCase().replace(/^::ffff:(?=\d+\.)/,'');
+ if(!value.includes(':'))return value;
+ value=value.split('%')[0];
+ const [head,tail]=value.split('::'),left=head?head.split(':'):[],right=tail!==undefined&&tail?tail.split(':'):[];
+ const groups=tail===undefined?left:[...left,...Array(Math.max(0,8-left.length-right.length)).fill('0'),...right];
+ return groups.slice(0,4).map(group=>group.replace(/^0+(?=.)/,'')).join(':')+'::/64';
+}
+
 export function createBilling({store,secret,yookassa=null,configured=false,test=false,siteUrl='https://wase.download',plan=defaultPlan,ipDailyFree=30,now=()=>Date.now(),log=console}){
  const data=store.data,pending=new Map(),lastSync=new Map();
  const ready=()=>configured&&!!yookassa;
- const hashIP=ip=>createHmac('sha256',secret).update('ip:'+ip).digest('base64url').slice(0,16);
+ // IPv6 users get a whole /64 from their provider: count the prefix, not the address.
+ const hashIP=ip=>createHmac('sha256',secret).update('ip:'+ipBucket(ip)).digest('base64url').slice(0,16);
  const dayKey=time=>new Date(time).toISOString().slice(0,10);
  // Serialize everything that touches money so a webhook, the return page and
  // the renewal timer never apply the same payment concurrently.
@@ -51,7 +61,8 @@ export function createBilling({store,secret,yookassa=null,configured=false,test=
  }
  const subscriptionOf=id=>{const sub=data.visitors[id]?.s;return sub?data.subscriptions[sub]||null:null;};
  function hasAccess(sub,time=now()){
-  if(!sub)return false;
+  // A subscription bought in a test shop never unlocks the live site.
+  if(!sub||(sub.test&&!test))return false;
   if(sub.status==='past_due')return true;
   if(sub.status==='active')return sub.paidUntil>time||(sub.autoRenew&&!!sub.paymentMethodId&&time-sub.paidUntil<2*day);
   if(sub.status==='canceled')return sub.paidUntil>time;
@@ -91,7 +102,8 @@ export function createBilling({store,secret,yookassa=null,configured=false,test=
    priceRub:sub.priceRub,card:sub.card||null,accessKey:showKey?sub.accessKey:null,test:!!sub.test};
  }
  async function status(id,{sync=false}={}){
-  visitor(id);
+  // Reading the status does not create a record: only use, payment or a key do.
+  visitor(id,false);
   let sub=subscriptionOf(id);
   // Right after the redirect back from ЮKassa the webhook may still be on its
   // way: read the payment directly (throttled) so the page updates quickly.
@@ -113,7 +125,7 @@ export function createBilling({store,secret,yookassa=null,configured=false,test=
   // A double click or a second tab reuses the payment that is already open.
   if(current?.status==='pending'&&current.confirmationUrl&&now()-current.createdAt<30*60*1000)return {confirmationUrl:current.confirmationUrl};
   const subId=randomUUID(),accessKey=newAccessKey(),time=now();
-  const sub={id:subId,status:'pending',createdAt:time,priceRub:plan.priceRub,periodMonths:plan.periodMonths,accessKey,paidUntil:0,autoRenew:false,paymentMethodId:null,card:null,test,
+  const sub={id:subId,owner:id,status:'pending',createdAt:time,priceRub:plan.priceRub,periodMonths:plan.periodMonths,accessKey,paidUntil:0,autoRenew:false,paymentMethodId:null,card:null,test,
    initialPaymentId:null,confirmationUrl:null,renewal:{attempts:0,nextChargeAt:0,paymentId:null},history:[]};
   let payment;
   try{
@@ -174,6 +186,10 @@ export function createBilling({store,secret,yookassa=null,configured=false,test=
    sub.renewal={attempts:0,nextChargeAt:sub.paidUntil,paymentId:null};
    delete sub.confirmationUrl;
    data.keys[sub.accessKey]=sub.id;
+   // An older payment link paid after a newer checkout: point the buyer's
+   // device at the subscription that was actually paid.
+   const owner=sub.owner&&data.visitors[sub.owner];
+   if(owner&&owner.s!==sub.id&&!hasAccess(owner.s&&data.subscriptions[owner.s]))owner.s=sub.id;
    entry.status='succeeded';entry.applied=true;remember(sub,payment,kind);
    return 'activated';
   }
@@ -189,6 +205,11 @@ export function createBilling({store,secret,yookassa=null,configured=false,test=
  }
  function verifyPayment(paymentId){return exclusive(async()=>{
   if(!ready())return 'unconfigured';
+  // Only payments this server created are read back, and only until they are
+  // final: forged or repeated notifications cost no ЮKassa request.
+  const record=data.payments[paymentId];
+  if(!record)return 'unknown';
+  if(record.applied||record.status==='canceled')return 'duplicate';
   const payment=await yookassa.getPayment(paymentId);
   const result=applyVerified(payment);
   if(result!=='unknown')await store.save();
@@ -291,7 +312,9 @@ export function createBilling({store,secret,yookassa=null,configured=false,test=
   const today=dayKey(time),yesterday=dayKey(time-day);
   for(const key of Object.keys(data.ipDaily))if(!key.startsWith(today)&&!key.startsWith(yesterday))delete data.ipDaily[key];
   for(const [id,entry]of Object.entries(data.visitors)){
-   if(time-entry.l>395*day&&!(entry.s&&hasAccess(data.subscriptions[entry.s])))delete data.visitors[id];
+   const keep=entry.s&&hasAccess(data.subscriptions[entry.s]);
+   // Unused records (opened the site, never converted or paid) go after 2 days.
+   if(!keep&&(time-entry.l>395*day||(!entry.u&&!entry.s&&time-entry.l>2*day)))delete data.visitors[id];
    else if(entry.s&&!data.subscriptions[entry.s])entry.s=null;
   }
   for(const [id,sub]of Object.entries(data.subscriptions)){
