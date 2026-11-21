@@ -21,7 +21,7 @@ test('every code the broker sends has a message; status fallback covers proxies'
  const sent=new Set([...server.matchAll(/fail\(req,res,\d+,'([a-z_]+)'/g)].map(match=>match[1]));
  for(const code of sent)if(code!=='forbidden')assert.ok(serverErrorCodes.includes(code),code);
  for(const code of ['empty','unsupported_pair','too_large','timeout','paused','engine_failed','rate_limited'])assert.ok(sent.has(code),code);
- assert.deepEqual([413,429,400,504,408,502,503,500,422].map(statusCode),['too_large','rate_limited','unsupported_pair','timeout','timeout','paused','paused','engine_failed','engine_failed']);
+ assert.deepEqual([413,429,400,504,408,502,503,500,422,402].map(statusCode),['too_large','rate_limited','unsupported_pair','timeout','timeout','paused','paused','engine_failed','engine_failed','limit_reached']);
 });
 
 test('server uploads report progress and map failures by code',()=>{

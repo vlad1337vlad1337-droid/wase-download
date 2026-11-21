@@ -1,0 +1,147 @@
+/* SPDX-License-Identifier: MIT */
+/* Subscription button, paywall, legal pages and the subscription screen. */
+header.header .plan-button{display:inline-flex;align-items:center;gap:6px;min-height:32px;height:32px;padding:0 12px;border-radius:12px;background:var(--ink);color:var(--inverse);font-size:11px;font-weight:650;line-height:1.15;white-space:nowrap;text-decoration:none;transition:opacity .15s var(--ease),transform .15s var(--ease)}
+header.header .plan-button:hover{opacity:.88}
+header.header .plan-button:active{transform:translateY(1px)}
+header.header .plan-button .plan-price{font-weight:500;opacity:.82}
+header.header .plan-button .plan-price::before{content:'·';margin-inline-end:6px;opacity:.7}
+header.header .plan-button.is-active{background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+header.header .plan-button.is-active .plan-name{display:inline-flex;align-items:center;gap:5px}
+header.header .plan-button.is-active .plan-name svg{flex:none}
+header.header .plan-button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media(max-width:480px){
+ header.header .header-actions{gap:6px}
+ header.header .coffee-link{width:34px;min-width:34px;padding:0}
+ header.header .coffee-link span{display:none}
+ header.header .plan-button{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;height:36px;min-height:36px;padding:0 10px;font-size:10.5px;border-radius:11px}
+ header.header .plan-button .plan-price::before{content:none}
+ header.header .plan-button .plan-price{font-size:10px}
+}
+@media(max-width:340px){header.header .brand-wordmark{font-size:16px}header.header .plan-button{padding:0 8px}}
+
+/* Usage line under the converter. */
+.converter-bottom .free-usage{display:inline-flex;align-items:center;min-height:36px;margin-inline-end:auto;color:var(--muted);font-size:11px;text-decoration:none;white-space:nowrap}
+.converter-bottom .free-usage:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.converter-bottom .free-usage.is-empty{color:var(--danger);font-weight:600}
+.converter-bottom .free-usage.is-unlimited{color:var(--ink)}
+.converter-bottom .free-usage[hidden]{display:none}
+.converter-bottom:has(.free-usage:not([hidden])) button{margin-inline-start:0}
+@media(max-width:720px){.converter-bottom .free-usage{font-size:10px}}
+
+/* Paywall dialog. */
+.paywall{width:min(440px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);margin:auto;padding:20px;border:0;border-radius:24px;background:var(--paper);color:var(--ink);box-shadow:0 20px 80px #0003;overflow:auto;overscroll-behavior:contain}
+.paywall::backdrop{background:#17162488}
+.paywall[open]{animation:paywall-in .18s var(--ease)}
+@keyframes paywall-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.paywall-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.paywall-head h2{margin:6px 0 0;font-size:20px;line-height:1.25;letter-spacing:-.3px}
+.paywall .picker-close{width:40px;height:40px;min-width:40px;flex:none}
+.paywall-lead{margin:8px 0 16px;color:var(--muted);font-size:13px;line-height:1.55}
+.paywall-plan{padding:16px;border-radius:18px;background:var(--soft)}
+.paywall-price{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.paywall-plan-name{width:100%;font-size:12px;font-weight:650;color:var(--muted);text-transform:none}
+.paywall-price strong{font-size:30px;line-height:1.1;letter-spacing:-.6px}
+.paywall-price span:last-child{color:var(--muted);font-size:13px}
+.paywall ul,.plan-card ul{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.paywall li,.plan-card li{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.45}
+.paywall li svg,.plan-card li svg{flex:none;margin-top:2px}
+.paywall-terms{margin:14px 0 0;font-size:12px;line-height:1.6;color:var(--muted)}
+.paywall-terms a,.paywall-consent a,.paywall-links a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.paywall-consent{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:14px;font-size:13px;line-height:1.5;cursor:pointer}
+.paywall-consent input{flex:none;width:20px;height:20px;margin:1px 0 0;accent-color:var(--ink);cursor:pointer}
+.paywall-status{min-height:20px;margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.paywall-status.is-error{color:var(--danger);font-weight:550}
+.paywall #paywall-pay{width:100%;max-width:none;min-height:50px;margin-top:6px;border-radius:12px;font-size:15px;font-weight:650}
+.paywall #paywall-pay:disabled{opacity:.6;cursor:progress}
+.paywall-links{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:14px;font-size:12px}
+.paywall-secure{margin:12px 0 0;font-size:11px;line-height:1.5;color:var(--muted)}
+@media(max-width:480px){
+ .paywall{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:24px 24px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));max-height:calc(100dvh - 12px)}
+ .paywall[open]{animation-name:paywall-up}
+ @keyframes paywall-up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+}
+@media(prefers-reduced-motion:reduce){.paywall[open]{animation:none}header.header .plan-button{transition:none}}
+
+/* Legal and information pages. */
+.legal-doc{max-width:760px}
+main.legal.legal-doc,main.legal.subscription-page{justify-content:flex-start}
+.legal-doc h1,.subscription-page h1{font-size:30px;line-height:1.2;letter-spacing:-.6px}
+.legal-doc .legal-lead,.subscription-page .legal-lead{font-size:15px;line-height:1.7;color:var(--muted);margin:0 0 8px}
+.legal-doc section{margin-top:26px}
+.legal-doc h2{margin:0 0 10px;font-size:17px;line-height:1.4}
+.legal-doc section p,.legal-doc section li{font-size:14px;line-height:1.75;color:var(--ink)}
+.legal-doc section p{margin:0 0 10px}
+.legal-doc section ul{margin:0;padding-inline-start:20px;display:grid;gap:6px}
+.legal-doc a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.legal-doc code{font-size:13px;padding:1px 5px;border-radius:5px;background:var(--soft)}
+.requisites{display:grid;grid-template-columns:minmax(150px,220px) 1fr;gap:0;margin:0;border-top:1px solid var(--line);font-size:14px;line-height:1.55}
+.requisites dt,.requisites dd{margin:0;padding:10px 0;border-bottom:1px solid var(--line)}
+.requisites dt{color:var(--muted);padding-inline-end:16px}
+.requisites dd{overflow-wrap:anywhere}
+.legal-note{margin:26px 0 0;padding:14px 16px;border-radius:14px;background:var(--soft);font-size:13px;line-height:1.6;color:var(--ink)}
+.legal-nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:36px;padding-top:20px;border-top:1px solid var(--line)}
+.legal .legal-nav a{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;border-radius:999px;background:var(--soft);color:var(--ink);font-size:12px;text-decoration:none}
+.legal .legal-nav a:hover{background:var(--line)}
+.legal .legal-nav a[aria-current=page]{background:var(--ink);color:var(--inverse)}
+@media(max-width:720px){
+ .legal-doc h1,.subscription-page h1{font-size:24px}
+ .requisites{grid-template-columns:1fr}
+ .requisites dt{padding-bottom:0;border-bottom:0;font-size:12px}
+ .requisites dd{padding-top:2px}
+}
+
+/* Pricing. */
+.plans{display:grid;grid-template-columns:1fr 1.25fr;align-items:start;gap:14px;margin-top:22px}
+.legal-doc .plan-card ul{padding:0;margin-top:14px}
+.plan-card{margin:0!important;padding:22px;border-radius:22px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column}
+.plan-card.is-featured{box-shadow:inset 0 0 0 2px var(--ink)}
+.plan-card h2{margin:0;font-size:15px;color:var(--muted)}
+.plan-amount{margin:6px 0 0!important;font-size:34px!important;font-weight:700;letter-spacing:-.8px;line-height:1.1!important}
+.plan-amount span{font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0}
+.plan-card .primary{width:100%;max-width:none;margin-top:18px;min-height:48px;border-radius:12px;font-size:14px;font-weight:650}
+.plan-terms{margin:12px 0 0!important;font-size:12px!important;line-height:1.6!important;color:var(--muted)!important}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{padding:14px 0;font-size:14px;font-weight:600;cursor:pointer;list-style-position:outside}
+.faq details p{margin:0 0 14px!important}
+@media(max-width:720px){.plans{grid-template-columns:1fr}.plan-card{padding:18px}}
+
+/* Subscription management. */
+.subscription-panel{margin-top:18px}
+.subscription-panel>p{font-size:14px;line-height:1.6}
+.subscription-panel .primary{min-height:48px;border-radius:12px;padding:12px 22px;margin-top:6px}
+.subscription-card{padding:20px;border-radius:22px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
+.subscription-card.is-active{box-shadow:inset 0 0 0 2px var(--ink)}
+.subscription-card h2{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 10px;font-size:20px}
+.subscription-badge{display:inline-flex;align-items:center;min-height:24px;padding:2px 10px;border-radius:999px;background:var(--soft);font-size:11px;font-weight:600}
+.subscription-card.is-active .subscription-badge{background:var(--ink);color:var(--inverse)}
+.subscription-card p{margin:0 0 6px;font-size:14px;line-height:1.6}
+.subscription-panel .muted,.subscription-card .muted{color:var(--muted);font-size:13px}
+.subscription-panel .is-error,.subscription-card .is-error,.redeem-status.is-error{color:var(--danger)}
+.subscription-message{padding:10px 14px;border-radius:12px;background:var(--soft);font-weight:550}
+.access-key{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:14px 0 6px;padding:12px 14px;border-radius:14px;background:var(--soft)}
+.access-key span{width:100%;font-size:11px;color:var(--muted)}
+.access-key code{font:600 17px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;user-select:all}
+.access-key .secondary{min-height:36px;padding:6px 12px;font-size:12px;margin-inline-start:auto;background:var(--paper)}
+.subscription-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}
+.subscription-actions .text-button{text-decoration:underline;text-underline-offset:3px}
+.danger-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--danger);background:transparent;color:var(--danger);font-size:13px;font-weight:600}
+.danger-button:hover:not(:disabled){background:var(--danger);color:var(--paper)}
+.confirm-box{display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%;padding:14px;border-radius:14px;background:var(--soft)}
+.confirm-box p{width:100%;margin:0 0 4px}
+.redeem-panel{margin-top:30px;padding-top:22px;border-top:1px solid var(--line)}
+.redeem-panel h2{margin:0 0 6px;font-size:17px}
+.redeem-panel>p{font-size:13px;line-height:1.6;color:var(--muted);margin:0 0 12px}
+.redeem-form{display:flex;gap:8px}
+.redeem-form input{flex:1;min-width:0;height:48px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font:600 15px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.05em;text-transform:uppercase}
+.redeem-form input::placeholder{color:var(--muted);opacity:.7}
+.redeem-form input:focus{outline:2px solid var(--ink);outline-offset:1px}
+.redeem-form .primary{flex:none;width:auto;max-width:none;min-height:48px;border-radius:12px;padding:0 20px}
+.redeem-status{min-height:20px;margin:10px 0 0!important;font-size:13px!important}
+@media(max-width:480px){.redeem-form{flex-direction:column}.redeem-form input{flex:none}.redeem-form .primary{width:100%}}
+
+/* Footer document links. */
+body>footer .footer-legal{display:flex;flex-wrap:wrap;gap:8px 18px;width:100%;font-size:11px}
+body>footer .footer-legal a{color:var(--ink);text-decoration:none}
+body>footer .footer-legal a:hover{text-decoration:underline;text-underline-offset:3px}
+body>footer .footer-meta small a{color:inherit}
+@media(max-width:720px){body>footer .footer-legal{gap:6px 14px;font-size:10px}}
